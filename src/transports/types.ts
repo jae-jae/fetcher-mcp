@@ -17,9 +17,9 @@ export interface TransportConfig {
 export interface TransportProvider {
   /**
    * Connect server to transport layer
-   * @param server MCP server instance
+   * @param createServer Create an MCP server for each transport
    */
-  connect(server: Server): Promise<void>;
+  connect(createServer: () => Server): Promise<void>;
 
   /**
    * Close transport connection

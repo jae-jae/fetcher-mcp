@@ -12,12 +12,12 @@ export class StdioTransportProvider implements TransportProvider {
 
   /**
    * Connect server to Stdio transport
-   * @param server MCP server instance
+   * @param createServer Create an MCP server for each transport
    */
-  async connect(server: Server): Promise<void> {
+  async connect(createServer: () => Server): Promise<void> {
     logger.info("[Transport] Connecting server using Stdio transport");
     this.transport = new StdioServerTransport();
-    await server.connect(this.transport);
+    await createServer().connect(this.transport);
     logger.info("[Transport] Stdio transport connected");
   }
 

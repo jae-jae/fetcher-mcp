@@ -43,15 +43,15 @@ export class HttpTransportProvider implements TransportProvider {
 
   /**
    * Connect server to HTTP transport
-   * @param server MCP server instance
+   * @param createServer Create an MCP server for each transport
    */
-  async connect(server: Server): Promise<void> {
+  async connect(createServer: () => Server): Promise<void> {
     logger.info(
       `[Transport] Connecting server using HTTP transport, listening on ${this.host}:${this.port}`
     );
 
     // Initialize Express routes
-    this.setupRoutes(server);
+    this.setupRoutes(createServer);
 
     // Start HTTP server
     return new Promise((resolve) => {
@@ -107,12 +107,12 @@ export class HttpTransportProvider implements TransportProvider {
 
   /**
    * Set up Express routes
-   * @param mcpServer MCP server instance
+   * @param createServer Create an MCP server for each transport
    */
-  private setupRoutes(mcpServer: Server): void {
+  private setupRoutes(createServer: () => Server): void {
     // Streamable HTTP endpoint (modern MCP clients)
     this.app.post("/mcp", async (req: Request, res: Response) => {
-      await this.handleStreamableHttpRequest(mcpServer, req, res);
+      await this.handleStreamableHttpRequest(createServer, req, res);
     });
 
     // Handle GET requests (server-to-client notifications)
@@ -127,7 +127,7 @@ export class HttpTransportProvider implements TransportProvider {
 
     // SSE endpoint (legacy MCP clients)
     this.app.get("/sse", async (req: Request, res: Response) => {
-      await this.handleSseRequest(mcpServer, req, res);
+      await this.handleSseRequest(createServer, req, res);
     });
 
     // SSE message endpoint (legacy MCP clients)
@@ -163,7 +163,7 @@ export class HttpTransportProvider implements TransportProvider {
    * Handle Streamable HTTP requests
    */
   private async handleStreamableHttpRequest(
-    server: Server,
+    createServer: () => Server,
     req: Request,
     res: Response
   ): Promise<void> {
@@ -189,8 +189,8 @@ export class HttpTransportProvider implements TransportProvider {
           },
         });
 
-        // Clean up transport
-        transport.onclose = () => {
+        const server = createServer();
+        server.onclose = () => {
           if (transport.sessionId) {
             logger.debug(
               `[Transport] Closing StreamableHTTP session: ${transport.sessionId}`
@@ -267,22 +267,28 @@ export class HttpTransportProvider implements TransportProvider {
    * Handle SSE requests (legacy clients)
    */
   private async handleSseRequest(
-    server: Server,
+    createServer: () => Server,
     req: Request,
     res: Response
   ): Promise<void> {
+    let sessionId: string | undefined;
     try {
       logger.debug("[Transport] Initializing SSE transport");
       const transport = new SSEServerTransport("/messages", res);
-      this.transports.sse[transport.sessionId] = transport;
+      sessionId = transport.sessionId;
+      this.transports.sse[sessionId] = transport;
 
-      res.on("close", () => {
+      const server = createServer();
+      server.onclose = () => {
         logger.debug(`[Transport] Closing SSE session: ${transport.sessionId}`);
         delete this.transports.sse[transport.sessionId];
-      });
+      };
 
       await server.connect(transport);
     } catch (error: any) {
+      if (sessionId) {
+        delete this.transports.sse[sessionId];
+      }
       logger.error(`[Transport] Error handling SSE request: ${error.message}`);
       if (!res.headersSent) {
         res.status(500).send(`Internal server error: ${error.message}`);
